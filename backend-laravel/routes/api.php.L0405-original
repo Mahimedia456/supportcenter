@@ -1,0 +1,45 @@
+<?php
+use App\SupportCenter\Auth;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Carbon;
+
+$health=fn()=>response()->json(['ok'=>true,'service'=>'Support Command Center API','environment'=>'local','phase'=>'L02-L03','timestamp'=>now('UTC')->toISOString()]);
+foreach(['/','/health','/api/health'] as $path) Route::get($path,$health);
+Route::post('/auth/login',fn(Request $r,Auth $a)=>response()->json($a->login($r))->header('Cache-Control','private, no-store'))->middleware('throttle:10,1');
+Route::post('/auth/refresh',fn(Request $r,Auth $a)=>response()->json($a->refresh($r))->header('Cache-Control','private, no-store'))->middleware('throttle:30,1');
+Route::post('/auth/logout',fn(Request $r,Auth $a)=>response()->json($a->logout($r)));
+Route::get('/auth/me',fn(Request $r,Auth $a)=>response()->json($a->context($r))->header('Cache-Control','private, no-store'));
+
+// Implemented P31/P30 read path only. Publisher/import are deliberately not activated in L02-L03.
+Route::get('/api/zendesk-mobile-period',function(Request $r,Auth $a){
+    $workspace=$a->context($r)['workspace']['slug']; $period=$r->query('period','today');
+    if(!is_string($period)||!in_array($period,['today','30','60','90'],true)) return response()->json(['error'=>'Invalid period'],400);
+    $meta=$r->query('meta')==='1'; $cols=$meta?['source_synced_at']:['source_synced_at','summary','report'];
+    // Transaction + shared lock pins active pointer; P30 fallback only when pointer absent.
+    $result=DB::transaction(function()use($workspace,$period,$cols){
+        $active=DB::table('support_mobile_period_active')->where('workspace_slug',$workspace)->sharedLock()->first();
+        $q=DB::table($active?'support_mobile_period_versions':'support_mobile_period_reports')->where('workspace_slug',$workspace)->where('period_key',$period);
+        if($active) $q->where('source_synced_at',$active->source_synced_at);
+        return $q->first($cols);
+    });
+    if(!$result) return response()->json(['error'=>'P30_PERIOD_NOT_PUBLISHED','workspace'=>$workspace,'period'=>$period],503)->header('Cache-Control','private, no-store');
+    $version=Carbon::parse($result->source_synced_at,'UTC')->format('Y-m-d\TH:i:s.v\Z');
+    $body=['workspace'=>$workspace,'period'=>$period,'version'=>$version,'snapshotStatus'=>'ready'];
+    if($meta) return response()->json($body)->header('Cache-Control','private, no-store');
+    $report=json_decode($result->report,false,512,JSON_THROW_ON_ERROR); $summary=json_decode($result->summary,false,512,JSON_THROW_ON_ERROR);
+    if(($report->meta->workspace??null)!==$workspace||($report->meta->snapshotStatus??null)!=='ready') return response()->json(['error'=>'P31_REPORT_INVALID'],503);
+    $report->meta->syncedAt=$version; $body['summary']=$summary; $body['report']=$report;
+    $raw=json_encode($body,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES);
+    $headers=['Content-Type'=>'application/json; charset=utf-8','Cache-Control'=>'private, no-store','Vary'=>'Authorization, Accept-Encoding'];
+    if(str_contains(strtolower($r->header('Accept-Encoding','')),'gzip')) { $raw=gzencode($raw,4); $headers['Content-Encoding']='gzip'; }
+    return response($raw,200,$headers);
+});
+Route::post('/api/zendesk-cache-sync',fn(Request $r,Auth $a)=>response()->json(['error'=>'Manual Zendesk imports are disabled. Refresh the saved server snapshot instead.'],403));
+Route::post('/zendesk/cache/sync',fn()=>response()->json(['error'=>'Manual Zendesk imports are disabled.'],403));
+// Explicit not-implemented responses avoid fabricating empty or ready reports.
+$pending=function(Request $r,Auth $a){$a->context($r);return response()->json(['error'=>'L04_LATER_PHASE_NOT_IMPLEMENTED'],501)->header('Cache-Control','private, no-store');};
+foreach(['/api/zendesk-mobile-snapshot','/api/zendesk-cache-snapshot','/api/zendesk-ticket-conversation','/zendesk/health','/zendesk/views','/zendesk/views/{id}/tickets','/zendesk/tickets','/zendesk/analytics/tickets','/zendesk/ticket-metrics','/zendesk/metric-events','/zendesk/satisfaction','/zendesk/forms','/zendesk/fields','/zendesk/groups','/zendesk/agents','/zendesk/tickets/{id}','/zendesk/cache/snapshot'] as $path) Route::get($path,$pending);
+foreach(['/api/diagnose','/api/auth-diagnose','/api/zendesk-diagnose','/zendesk/oauth/{workspace}/start','/zendesk/oauth/{workspace}/status','/zendesk/oauth/callback'] as $path) Route::get($path,fn()=>response()->json(['error'=>'OPERATOR_ROUTE_DISABLED_LOCAL_FOUNDATION'],503));
+Route::match(['get','post'],'/api/zendesk-hourly-sync',fn()=>response()->json(['error'=>'SCHEDULER_DISABLED_LOCAL_FOUNDATION'],503));

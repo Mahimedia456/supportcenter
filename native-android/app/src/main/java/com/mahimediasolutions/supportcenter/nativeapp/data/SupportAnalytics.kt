@@ -38,10 +38,33 @@ object SupportAnalytics {
         }.maxOrNull() ?: 0
     }
 
+    // P33_CACHED_FIELD_INDEX: once per immutable published snapshot, not per ticket.
+    // Preserves the existing field score, stable ranking and label rules.
+    private class ResolvedFields(val snapshot: SnapshotData) {
+        val byId = snapshot.fields.associateBy { it.id }
+        val ranked = SupportAnalytics.labels.keys.associateWith { dimension ->
+            snapshot.fields.map { it to SupportAnalytics.fieldScore(it, dimension) }
+                .filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .map { it.first }
+        }
+    }
+
+    @Volatile private var cachedFields: ResolvedFields? = null
+
+    private fun fieldsFor(data: SnapshotData): ResolvedFields {
+        cachedFields?.let { if (it.snapshot === data) return it }
+        return synchronized(this) {
+            cachedFields?.takeIf { it.snapshot === data }
+                ?: ResolvedFields(data).also { cachedFields = it }
+        }
+    }
+
     fun dimensionValue(ticket: Ticket, data: SnapshotData, dimension: String): String {
-        val candidates = data.fields.map { it to fieldScore(it, dimension) }
-            .filter { it.second > 0 }.sortedByDescending { it.second }
-        for ((field, _) in candidates) {
+        val candidates = fieldsFor(data).ranked[dimension]
+            ?: data.fields.map { it to fieldScore(it, dimension) }
+                .filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
+        for (field in candidates) {
             val values = ticket.customFields.firstOrNull { it.fieldId == field.id }?.values.orEmpty()
             val result = values.map(field::label).filter(String::isNotBlank).joinToString(", ")
             if (result.isNotBlank()) return result
@@ -50,7 +73,7 @@ object SupportAnalytics {
     }
 
     fun fieldRows(ticket: Ticket, data: SnapshotData): List<Pair<String, String>> {
-        val byId = data.fields.associateBy { it.id }
+        val byId = fieldsFor(data).byId
         return ticket.customFields.mapNotNull { custom ->
             val field = byId[custom.fieldId] ?: return@mapNotNull null
             val value = custom.values.map(field::label).filter(String::isNotBlank).joinToString(", ")

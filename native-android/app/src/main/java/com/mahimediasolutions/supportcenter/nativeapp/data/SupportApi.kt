@@ -17,12 +17,14 @@ internal data class FastPublishedPeriod(val data: SnapshotData, val version: Str
 
 internal class SupportApi {
     private val base = BuildConfig.API_BASE_URL.trimEnd('/')
+    init { require(base == "https://support.scentsbyaamir.com") { "Production HTTPS API required" } }
 
     private fun request(path: String, method: String = "GET", token: String? = null, payload: JSONObject? = null): JSONObject {
         require(path.startsWith('/'))
-        require(base.startsWith("https://")) { "HTTPS API base URL required" }
+        require(base == "https://support.scentsbyaamir.com") { "Production HTTPS API required" }
         val connection = URL("$base$path").openConnection() as HttpURLConnection
         try {
+            connection.instanceFollowRedirects = false
             connection.requestMethod = method
             connection.connectTimeout = 20_000
             connection.readTimeout = 40_000
@@ -151,6 +153,7 @@ internal class SupportApi {
         val path = "/api/zendesk-mobile-snapshot?part=$part&period=$period&offset=$offset&limit=$limit$versionQuery"
         val connection = URL("$base$path").openConnection() as HttpURLConnection
         try {
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "GET"
             connection.connectTimeout = 20_000
             connection.readTimeout = 40_000
@@ -243,6 +246,7 @@ internal class SupportApi {
         require(period in setOf("today", "30", "60", "90"))
         val connection = URL("$base/api/zendesk-mobile-period?period=$period").openConnection() as HttpURLConnection
         try {
+            connection.instanceFollowRedirects = false
             connection.requestMethod = "GET"
             connection.connectTimeout = 20_000
             connection.readTimeout = 50_000

@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         versionCode = 3
         versionName = "0.3.0-native-b3"
-        buildConfigField("String", "API_BASE_URL", "\"https://supportcenter-kappa.vercel.app\"")
+        buildConfigField("String", "API_BASE_URL", "\"https://support.scentsbyaamir.com\"")
     }
 
     // Optional production keystore. Never put signing passwords in source control.
@@ -35,6 +35,12 @@ android {
         }
     }
     buildTypes {
+        // L11_PRODUCTION_HTTPS: debug and release use hosted HTTPS.
+        debug {
+            applicationIdSuffix = ".localtest"
+            versionNameSuffix = "-live-test"
+            buildConfigField("String", "API_BASE_URL", "\"https://support.scentsbyaamir.com\"")
+        }
         release {
             if (signingConfigs.names.contains("supportcenterRelease")) {
                 signingConfig = signingConfigs.getByName("supportcenterRelease")

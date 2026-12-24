@@ -1,0 +1,18 @@
+[
+    {
+        "path":  "app\\build.gradle.kts",
+        "sha256":  "60596DADA9A7E17CC1A9B735178DCBA0669FB1D2213A0C54AE4408D57797CB3E"
+    },
+    {
+        "path":  "app\\src\\main\\java\\com\\mahimediasolutions\\supportcenter\\nativeapp\\data\\SupportApi.kt",
+        "sha256":  "3265AE02C2A21CDA3FAFC5F1C50A70E2D154B082A0C46CACA06382BFD1AB6ABD"
+    },
+    {
+        "path":  "app\\src\\debug\\AndroidManifest.xml",
+        "sha256":  "7E00E57A5D333BDAAB4120F55D9483656A59EB977E1609644963C39899260C77"
+    },
+    {
+        "path":  "app\\src\\debug\\res\\xml\\sc_local_network.xml",
+        "sha256":  "03F985FDBE9376469CBB1051A73888AE6C9F8DA6EBF44B2236B8F127B0D37180"
+    }
+]
