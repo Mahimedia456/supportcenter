@@ -122,9 +122,10 @@ final class Monitor
         $this->reference();
         $run=bin2hex(random_bytes(16)); $start=time(); $ready=self::ready();
         if ($write && !$ready) throw new \RuntimeException('MONITOR_TABLES_MISSING_RUN_INIT');
-        $stats=['active'=>0,'overdue'=>0,'ambiguous'=>0,'new_or_reminder'=>0,'cache_hits'=>0,'rma_overdue'=>0];
+        $cutoff=$start-90*86400; $since=gmdate('Y-m-d\TH:i:s\Z',$cutoff);
+        $stats=['lookback_days'=>90,'created_since'=>$since,'active'=>0,'overdue'=>0,'ambiguous'=>0,'new_or_reminder'=>0,'cache_hits'=>0,'rma_overdue'=>0];
         $rows=[];$seen=[];
-        $query='/api/v2/search/export?filter%5Btype%5D=ticket&query='.rawurlencode('status<solved').'&page%5Bsize%5D=100';
+        $query='/api/v2/search/export?filter%5Btype%5D=ticket&query='.rawurlencode('status<solved created>='.$since).'&page%5Bsize%5D=100';
         foreach ($this->z->pages($query,'results',1000) as $ticket) {
             if (time()-$start>1500) throw new \RuntimeException('SCAN_TIME_BUDGET_EXCEEDED_CACHE_RETAINED');
             $id=Rules::id($ticket['id']??null);
@@ -132,6 +133,9 @@ final class Monitor
             if (isset($seen[$id])) continue; $seen[$id]=true;
             if (count($seen)>100000) throw new \RuntimeException('TICKET_SAFETY_LIMIT');
             if (!in_array($ticket['status']??'',Rules::ACTIVE,true)) continue;
+            $created=Rules::timestamp($ticket['created_at']??null);
+            if ($created===null) throw new \RuntimeException('SOURCE_CREATED_TIME_MISSING');
+            if ($created<$cutoff) continue;
             $stamp=(string)($ticket['updated_at']??'');
             if (Rules::timestamp($stamp)===null) throw new \RuntimeException('SOURCE_UPDATE_TIME_MISSING');
             $revision=hash('sha256',$stamp.'|rules-v1|'.json_encode($this->config['ignore_author_ids'],JSON_THROW_ON_ERROR));
